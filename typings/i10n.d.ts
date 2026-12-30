@@ -3,4 +3,5 @@
 /* eslint-disable */
 // @ts-nocheck
 export type FluentMessageId =
-  | 'plugin-name';
+  | 'plugin-name'
+  | 'sort-by-count';

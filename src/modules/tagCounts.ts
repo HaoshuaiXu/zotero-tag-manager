@@ -1,5 +1,10 @@
+import { getString } from "../utils/locale";
+import { getPref, setPref } from "../utils/prefs";
+import { config } from "../../package.json";
+
 /**
- * Show how many items use each tag in the tag selector.
+ * Show how many items use each tag in the tag selector, and optionally sort the
+ * tags by that number.
  *
  * Zotero's tag selector is a React component without an extension point, so
  * its container class is patched in every main window. All library views of a
@@ -13,10 +18,14 @@
  * The number is drawn with a CSS pseudo-element: Zotero reads the tag name from
  * the element's textContent (drag and drop, keyboard focus), so it must not
  * contain anything else.
+ *
+ * Only the rendered list is sorted by count. The selector's own state has to
+ * stay in alphabetical order, because Zotero inserts new tags into it by name.
  */
 
 const COUNT_ATTRIBUTE = "data-ztm-count";
 const STYLE_ID = "zotero-tag-manager-tag-counts";
+const SORT_MENU_ITEM_ID = "zotero-tag-manager-sort-by-count";
 const COUNT_MARGIN = 4;
 const REFRESH_DELAY = 100;
 
@@ -44,12 +53,14 @@ const CSS = `
 interface TagEntry {
   name: string;
   width: number;
+  color?: string;
   ztmCount?: number;
 }
 
 interface TagList {
   props: { tags: TagEntry[] };
   renderTag: (cell: { index: number }) => any;
+  scrollToTop: () => void;
 }
 
 interface TagSelector {
@@ -129,8 +140,12 @@ export function registerTagCounts(win: _ZoteroTypes.MainWindow): void {
 
   proto.notify = async function (event, type, ...args) {
     await notify.call(this, event, type, ...args);
-    // Zotero handles these without calling getTagsAndScope()
-    if (active && type === "item-tag" && ["add", "remove"].includes(event)) {
+    // Zotero handles tag changes without calling getTagsAndScope(), and ignores
+    // items that are deleted permanently (e.g. by a sync)
+    const changesCounts =
+      (type === "item-tag" && ["add", "remove"].includes(event)) ||
+      (type === "item" && event === "delete");
+    if (active && changesCounts) {
       scheduleRefresh(this);
     }
   };
@@ -144,11 +159,13 @@ export function registerTagCounts(win: _ZoteroTypes.MainWindow): void {
     patchTagList(list);
     const font = `${this.state.fontSize} ${this.state.fontFamily}`;
     // The tag objects are created anew for every render
-    for (const tag of element.props.tags as TagEntry[]) {
+    const tags: TagEntry[] = element.props.tags;
+    for (const tag of tags) {
       tag.ztmCount = tagCounts.get(tag.name) ?? 0;
       tag.width +=
         COUNT_MARGIN + Math.ceil(this.getTextWidth(`${tag.ztmCount}`, font));
     }
+    if (getPref("sortByCount")) sortByCount(tags);
     return element;
   };
 
@@ -159,6 +176,8 @@ export function registerTagCounts(win: _ZoteroTypes.MainWindow): void {
   style.id = STYLE_ID;
   style.textContent = CSS;
   win.document.documentElement!.appendChild(style);
+
+  const removeSortMenuItem = addSortMenuItem(win);
 
   for (const selector of getTagSelectors(win)) {
     if (!selector.collectionTreeRows) continue;
@@ -179,6 +198,7 @@ export function registerTagCounts(win: _ZoteroTypes.MainWindow): void {
       selector.forceUpdate();
     }
     style.remove();
+    removeSortMenuItem();
   });
 }
 
@@ -189,6 +209,55 @@ export function unregisterTagCounts(win: Window): void {
 
 export function unregisterAllTagCounts(): void {
   for (const win of [...cleanups.keys()]) unregisterTagCounts(win);
+}
+
+/**
+ * Sort in place, highest count first. The sort is stable, so tags with the same
+ * count stay in alphabetical order. Colored tags keep their position at the
+ * beginning: it is the number key that assigns them, and Zotero's layout
+ * expects them there.
+ */
+function sortByCount(tags: TagEntry[]): void {
+  tags.sort((a, b) =>
+    a.color || b.color
+      ? Number(!!b.color) - Number(!!a.color)
+      : (b.ztmCount ?? 0) - (a.ztmCount ?? 0),
+  );
+}
+
+/**
+ * Add the sort option to the menu of the button next to the tag search box.
+ */
+function addSortMenuItem(win: _ZoteroTypes.MainWindow): () => void {
+  const menuItem = (win.document as any).createXULElement("menuitem");
+  menuItem.id = SORT_MENU_ITEM_ID;
+  menuItem.setAttribute("type", "checkbox");
+  // The preference observer below sets the check mark
+  menuItem.setAttribute("autocheck", "false");
+  menuItem.setAttribute("label", getString("sort-by-count"));
+  menuItem.toggleAttribute("checked", !!getPref("sortByCount"));
+  menuItem.addEventListener("command", () => {
+    setPref("sortByCount", !getPref("sortByCount"));
+  });
+  win.document.getElementById("display-all-tags")!.after(menuItem);
+
+  // Every window has its own observer, so they all follow the preference
+  const observer = Zotero.Prefs.registerObserver(
+    `${config.prefsPrefix}.sortByCount`,
+    () => {
+      menuItem.toggleAttribute("checked", !!getPref("sortByCount"));
+      for (const selector of getTagSelectors(win)) {
+        selector.forceUpdate();
+        selector.tagListRef.current?.scrollToTop();
+      }
+    },
+    true,
+  );
+
+  return () => {
+    Zotero.Prefs.unregisterObserver(observer);
+    menuItem.remove();
+  };
 }
 
 function getTagSelectors(win: Window): TagSelector[] {
