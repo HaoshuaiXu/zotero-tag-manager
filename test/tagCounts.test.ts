@@ -35,6 +35,29 @@ describe("tag counts", function () {
     return item;
   }
 
+  const sortMenuItem = () =>
+    win.document.getElementById("zotero-tag-manager-sort-by-count");
+  // The tags of this test in the order in which they are shown
+  const shownOrder = () =>
+    [...win.document.querySelectorAll(".tag-selector-item")]
+      .map((el: any) => ({
+        name: el.textContent,
+        rect: el.getBoundingClientRect(),
+      }))
+      .sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left)
+      .map(({ name }) => name)
+      .filter((name) =>
+        ["first", "common", "on note", "outside"].includes(name),
+      )
+      .join();
+
+  async function waitForOrder(...names: string[]) {
+    for (let i = 0; i < 100 && shownOrder() !== names.join(); i++) {
+      await Zotero.Promise.delay(50);
+    }
+    assert.equal(shownOrder(), names.join());
+  }
+
   before(async function () {
     win = Zotero.getMainWindow();
     collection = new Zotero.Collection({ name: "Tag counts" } as any);
@@ -55,6 +78,8 @@ describe("tag counts", function () {
   });
 
   after(async function () {
+    Zotero.Prefs.clear(`${config.prefsPrefix}.sortByCount`, true);
+    await Zotero.Tags.setColor(Zotero.Libraries.userLibraryID, "first", false);
     await Zotero.Items.erase(items.map((item) => item.id));
     await collection.eraseTx();
   });
@@ -88,6 +113,42 @@ describe("tag counts", function () {
     await waitForCount("common", "3");
   });
 
+  it("should sort by count when chosen in the menu", async function () {
+    await waitForOrder("common", "first", "on note", "outside");
+    assert.isFalse(sortMenuItem().hasAttribute("checked"));
+    const items = [await addItem(["outside"]), await addItem(["outside"])];
+    items.push(await addItem(["outside"]), await addItem(["on note"]));
+    await waitForCount("outside", "4");
+    await waitForCount("on note", "2");
+    await waitForOrder("common", "first", "on note", "outside");
+
+    sortMenuItem().doCommand();
+    await waitForOrder("outside", "common", "on note", "first");
+    assert.isTrue(sortMenuItem().hasAttribute("checked"));
+
+    // The order follows the counts; equal counts are in alphabetical order
+    await Zotero.Items.erase(items.map((item) => item.id));
+    await waitForOrder("common", "first", "on note", "outside");
+  });
+
+  it("should keep colored tags first when sorting by count", async function () {
+    const libraryID = Zotero.Libraries.userLibraryID;
+    await Zotero.Tags.setColor(libraryID, "first", "#FF6666", 0);
+    await waitForOrder("first", "common", "on note", "outside");
+    await Zotero.Tags.setColor(libraryID, "first", false);
+    await waitForOrder("common", "first", "on note", "outside");
+  });
+
+  it("should return to alphabetical order", async function () {
+    const item = await addItem(["outside"]);
+    await waitForOrder("common", "outside", "first", "on note");
+    sortMenuItem().doCommand();
+    await waitForOrder("common", "first", "on note", "outside");
+    assert.isFalse(sortMenuItem().hasAttribute("checked"));
+    await item.eraseTx();
+    await waitForCount("outside", "1");
+  });
+
   it("should follow the selected collection", async function () {
     await win.ZoteroPane.collectionsView.selectCollection(collection.id);
     await waitForCount("common", "2");
@@ -97,7 +158,9 @@ describe("tag counts", function () {
   it("should be removed and restored with the plugin", async function () {
     await hooks().onMainWindowUnload(win);
     await waitForCount("common", null);
+    assert.isNull(sortMenuItem());
     await hooks().onMainWindowLoad(win);
     await waitForCount("common", "2");
+    assert.isNotNull(sortMenuItem());
   });
 });
