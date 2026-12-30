@@ -37,6 +37,8 @@ describe("tag counts", function () {
 
   const sortMenuItem = () =>
     win.document.getElementById("zotero-tag-manager-sort-by-count");
+  const showMenuItem = () =>
+    win.document.getElementById("zotero-tag-manager-show-counts");
   // The tags of this test in the order in which they are shown
   const shownOrder = () =>
     [...win.document.querySelectorAll(".tag-selector-item")]
@@ -78,6 +80,7 @@ describe("tag counts", function () {
   });
 
   after(async function () {
+    Zotero.Prefs.clear(`${config.prefsPrefix}.showCounts`, true);
     Zotero.Prefs.clear(`${config.prefsPrefix}.sortByCount`, true);
     await Zotero.Tags.setColor(Zotero.Libraries.userLibraryID, "first", false);
     await Zotero.Items.erase(items.map((item) => item.id));
@@ -149,6 +152,36 @@ describe("tag counts", function () {
     await waitForCount("outside", "1");
   });
 
+  it("should hide and show the counts when chosen in the menu", async function () {
+    const width = () => tagElement("common")!.getBoundingClientRect().width;
+    const widthWithCount = width();
+    assert.isTrue(showMenuItem().hasAttribute("checked"));
+
+    showMenuItem().doCommand();
+    await waitForCount("common", null);
+    await waitForCount("first", null);
+    assert.isFalse(showMenuItem().hasAttribute("checked"));
+    // No empty space remains where the number was
+    assert.isBelow(width(), widthWithCount);
+
+    // Sorting by count works without the numbers
+    const item = await addItem(["outside"]);
+    sortMenuItem().doCommand();
+    await waitForOrder("common", "outside", "first", "on note");
+    assert.isNull(shownCount("common"));
+    sortMenuItem().doCommand();
+    await waitForOrder("common", "first", "on note", "outside");
+
+    // The counts are up to date when they are shown again
+    showMenuItem().doCommand();
+    await waitForCount("common", "3");
+    await waitForCount("outside", "2");
+    assert.isTrue(showMenuItem().hasAttribute("checked"));
+    assert.equal(width(), widthWithCount);
+    await item.eraseTx();
+    await waitForCount("outside", "1");
+  });
+
   it("should follow the selected collection", async function () {
     await win.ZoteroPane.collectionsView.selectCollection(collection.id);
     await waitForCount("common", "2");
@@ -158,9 +191,11 @@ describe("tag counts", function () {
   it("should be removed and restored with the plugin", async function () {
     await hooks().onMainWindowUnload(win);
     await waitForCount("common", null);
+    assert.isNull(showMenuItem());
     assert.isNull(sortMenuItem());
     await hooks().onMainWindowLoad(win);
     await waitForCount("common", "2");
+    assert.isNotNull(showMenuItem());
     assert.isNotNull(sortMenuItem());
   });
 });

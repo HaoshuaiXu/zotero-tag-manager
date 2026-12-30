@@ -4,4 +4,5 @@
 // @ts-nocheck
 export type FluentMessageId =
   | 'plugin-name'
+  | 'show-counts'
   | 'sort-by-count';
