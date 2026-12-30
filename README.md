@@ -12,6 +12,13 @@
 
 仅支持 Zotero 11。
 
+## 安装
+
+1. 从 [Releases](https://github.com/HaoshuaiXu/zotero-tag-manager/releases/latest) 下载 `tag-manager-for-zotero.xpi`。用 Firefox 下载时，右键点链接选“另存为”，否则 Firefox 会尝试把它装到自己身上。
+2. 在 Zotero 中打开“工具 → 插件”，把下载的文件拖进插件窗口。
+
+之后有新版本时，Zotero 会自动更新插件。
+
 ## 开发
 
 需要 Node.js 和 Zotero 11。
