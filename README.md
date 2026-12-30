@@ -3,7 +3,11 @@
 [![Zotero 11](https://img.shields.io/badge/Zotero-11-green?style=flat-square&logo=zotero&logoColor=CC2936)](https://www.zotero.org)
 [![Using Zotero Plugin Template](https://img.shields.io/badge/Using-Zotero%20Plugin%20Template-blue?style=flat-square&logo=github)](https://github.com/windingwind/zotero-plugin-template)
 
-用于 Zotero 标签管理的插件。目前只有项目骨架，尚未实现具体功能。
+用于 Zotero 标签管理的插件。
+
+## 功能
+
+- **标签使用数量**：在左下角的标签面板中，每个标签后面显示当前视图（所选文库或分类，以及搜索和已选标签的筛选结果）中使用它的条目数。子笔记、附件和 PDF 注释上的标签计入所属的顶层条目，同一条目只计一次。
 
 仅支持 Zotero 11。
 
