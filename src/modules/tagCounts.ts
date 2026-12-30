@@ -4,7 +4,8 @@ import { config } from "../../package.json";
 
 /**
  * Show how many items use each tag in the tag selector, and optionally sort the
- * tags by that number.
+ * tags by that number. Both are options in the menu next to the tag search box
+ * and work independently of each other.
  *
  * Zotero's tag selector is a React component without an extension point, so
  * its container class is patched in every main window. All library views of a
@@ -25,6 +26,7 @@ import { config } from "../../package.json";
 
 const COUNT_ATTRIBUTE = "data-ztm-count";
 const STYLE_ID = "zotero-tag-manager-tag-counts";
+const SHOW_MENU_ITEM_ID = "zotero-tag-manager-show-counts";
 const SORT_MENU_ITEM_ID = "zotero-tag-manager-sort-by-count";
 const COUNT_MARGIN = 4;
 const REFRESH_DELAY = 100;
@@ -126,7 +128,7 @@ export function registerTagCounts(win: _ZoteroTypes.MainWindow): void {
     list.renderTag = (cell) => {
       const element = renderTag(cell);
       const count = list.props.tags[cell.index]?.ztmCount;
-      return count === undefined
+      return count === undefined || !getPref("showCounts")
         ? element
         : React.cloneElement(element, { [COUNT_ATTRIBUTE]: count });
     };
@@ -160,8 +162,10 @@ export function registerTagCounts(win: _ZoteroTypes.MainWindow): void {
     const font = `${this.state.fontSize} ${this.state.fontFamily}`;
     // The tag objects are created anew for every render
     const tags: TagEntry[] = element.props.tags;
+    const showCounts = getPref("showCounts");
     for (const tag of tags) {
       tag.ztmCount = tagCounts.get(tag.name) ?? 0;
+      if (!showCounts) continue;
       tag.width +=
         COUNT_MARGIN + Math.ceil(this.getTextWidth(`${tag.ztmCount}`, font));
     }
@@ -177,7 +181,27 @@ export function registerTagCounts(win: _ZoteroTypes.MainWindow): void {
   style.textContent = CSS;
   win.document.documentElement!.appendChild(style);
 
-  const removeSortMenuItem = addSortMenuItem(win);
+  const removeShowMenuItem = addMenuItem(win, {
+    id: SHOW_MENU_ITEM_ID,
+    label: getString("show-counts"),
+    pref: "showCounts",
+    after: "display-all-tags",
+    onChange: () => {
+      for (const selector of getTagSelectors(win)) selector.forceUpdate();
+    },
+  });
+  const removeSortMenuItem = addMenuItem(win, {
+    id: SORT_MENU_ITEM_ID,
+    label: getString("sort-by-count"),
+    pref: "sortByCount",
+    after: SHOW_MENU_ITEM_ID,
+    onChange: () => {
+      for (const selector of getTagSelectors(win)) {
+        selector.forceUpdate();
+        selector.tagListRef.current?.scrollToTop();
+      }
+    },
+  });
 
   for (const selector of getTagSelectors(win)) {
     if (!selector.collectionTreeRows) continue;
@@ -198,6 +222,7 @@ export function registerTagCounts(win: _ZoteroTypes.MainWindow): void {
       selector.forceUpdate();
     }
     style.remove();
+    removeShowMenuItem();
     removeSortMenuItem();
   });
 }
@@ -226,30 +251,44 @@ function sortByCount(tags: TagEntry[]): void {
 }
 
 /**
- * Add the sort option to the menu of the button next to the tag search box.
+ * Add a checkbox for a preference to the menu of the button next to the tag
+ * search box, below the given element. `onChange` runs in every window when the
+ * preference changes.
  */
-function addSortMenuItem(win: _ZoteroTypes.MainWindow): () => void {
+function addMenuItem(
+  win: _ZoteroTypes.MainWindow,
+  {
+    id,
+    label,
+    pref,
+    after,
+    onChange,
+  }: {
+    id: string;
+    label: string;
+    pref: "showCounts" | "sortByCount";
+    after: string;
+    onChange: () => void;
+  },
+): () => void {
   const menuItem = (win.document as any).createXULElement("menuitem");
-  menuItem.id = SORT_MENU_ITEM_ID;
+  menuItem.id = id;
   menuItem.setAttribute("type", "checkbox");
   // The preference observer below sets the check mark
   menuItem.setAttribute("autocheck", "false");
-  menuItem.setAttribute("label", getString("sort-by-count"));
-  menuItem.toggleAttribute("checked", !!getPref("sortByCount"));
+  menuItem.setAttribute("label", label);
+  menuItem.toggleAttribute("checked", !!getPref(pref));
   menuItem.addEventListener("command", () => {
-    setPref("sortByCount", !getPref("sortByCount"));
+    setPref(pref, !getPref(pref));
   });
-  win.document.getElementById("display-all-tags")!.after(menuItem);
+  win.document.getElementById(after)!.after(menuItem);
 
   // Every window has its own observer, so they all follow the preference
   const observer = Zotero.Prefs.registerObserver(
-    `${config.prefsPrefix}.sortByCount`,
+    `${config.prefsPrefix}.${pref}`,
     () => {
-      menuItem.toggleAttribute("checked", !!getPref("sortByCount"));
-      for (const selector of getTagSelectors(win)) {
-        selector.forceUpdate();
-        selector.tagListRef.current?.scrollToTop();
-      }
+      menuItem.toggleAttribute("checked", !!getPref(pref));
+      onChange();
     },
     true,
   );
