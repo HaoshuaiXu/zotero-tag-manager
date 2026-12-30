@@ -1,3 +1,8 @@
+import {
+  registerTagCounts,
+  unregisterAllTagCounts,
+  unregisterTagCounts,
+} from "./modules/tagCounts";
 import { initLocale } from "./utils/locale";
 import { createZToolkit } from "./utils/ztoolkit";
 
@@ -19,16 +24,19 @@ async function onStartup() {
   addon.data.initialized = true;
 }
 
-async function onMainWindowLoad(_win: _ZoteroTypes.MainWindow): Promise<void> {
+async function onMainWindowLoad(win: _ZoteroTypes.MainWindow): Promise<void> {
   // Create ztoolkit for every window
   addon.data.ztoolkit = createZToolkit();
+  registerTagCounts(win);
 }
 
-async function onMainWindowUnload(_win: Window): Promise<void> {
+async function onMainWindowUnload(win: Window): Promise<void> {
+  unregisterTagCounts(win);
   ztoolkit.unregisterAll();
 }
 
 function onShutdown(): void {
+  unregisterAllTagCounts();
   ztoolkit.unregisterAll();
   // Remove addon object
   addon.data.alive = false;
